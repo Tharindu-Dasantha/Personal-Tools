@@ -22,6 +22,7 @@ const char CSS[] =
     "list.rows, list.modes { color: var(--text); }"
     /* as specific as window.mt, and later, so the mode wins */
     "window.web { --accent: #5e5ce6; } window.frames { --accent: #ff9f0a; } window.images { --accent: #30b0c7; }"
+    "window.merge { --accent: #ff453a; }"
 
     /* buttons */
     "button.suggested-action { background: var(--accent); color: white; border: none; box-shadow: none;"
@@ -76,6 +77,7 @@ const char CSS[] =
     ".mode-tile { border-radius: 7px; min-width: 28px; min-height: 28px; color: white; -gtk-icon-size: 15px; }"
     ".mode-tile.t-compress { background: #0a84ff; } .mode-tile.t-web { background: #5e5ce6; }"
     ".mode-tile.t-frames { background: #ff9f0a; } .mode-tile.t-images { background: #30b0c7; }"
+    ".mode-tile.t-merge { background: #ff453a; }"
     ".mode-name { font-weight: 600; }"
     ".mode-count { font-size: 12px; font-weight: 600; color: var(--text2); }"
     ".mode-lock { color: var(--text3); -gtk-icon-size: 11px; }"

@@ -23,13 +23,14 @@ vc_mode_accepts (VcMode mode, const char *name)
 const char *
 vc_mode_out_dir (VcMode mode)
 {
-    return mode == VC_MODE_WEB_VIDEO ? "web" : mode == VC_MODE_FRAMES ? "frames" : "compressed";
+    return mode == VC_MODE_WEB_VIDEO ? "web" : mode == VC_MODE_FRAMES ? "frames"
+           : mode == VC_MODE_MERGE ? "merged" : "compressed";
 }
 
 gboolean
 vc_mode_can_trash (VcMode mode)
 {
-    /* Web video and frames are lossy derivatives, not replacements. */
+    /* Web video and frames are lossy derivatives, not replacements; the clips of a merge stay. */
     return mode == VC_MODE_COMPRESS || mode == VC_MODE_IMAGES;
 }
 
@@ -97,6 +98,8 @@ vc_mode_steps (VcMode mode, const char *input, const VcProbe *probe, const VcOpt
         return vc_web_video_steps (input, probe, opt, skip_reason);
     if (mode == VC_MODE_FRAMES)
         return vc_frames_steps (input, probe, opt, skip_reason);
+    if (mode == VC_MODE_MERGE)
+        return NULL;   /* one job for many clips: vc_merge_steps */
     return vc_image_steps (input, probe, opt, skip_reason);
 }
 

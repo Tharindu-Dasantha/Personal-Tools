@@ -133,6 +133,10 @@ update_progress (void)
                                              ? "Compressing"
                                          : app.mode == VC_MODE_FRAMES ? "Extracting" : "Converting",
                                          MIN (done + app.n_jobs, total), total);   /* the last running one */
+        if (app.mode == VC_MODE_MERGE) {   /* one job for all the clips */
+            g_free (title);
+            title = g_strdup (all_paused ? "<b>Paused · merging</b>" : "<b>Merging into one video</b>");
+        }
         eta = all_paused ? g_strdup ("Press play to resume")
               : early || rate <= 0
                   ? g_strdup ("Estimating time left…")
@@ -149,7 +153,7 @@ update_progress (void)
 static void
 update_summary (void)
 {
-    guint compressed = 0, efficient = 0, unreadable = 0, copies = 0;
+    guint compressed = 0, efficient = 0, unreadable = 0, copies = 0, joined = 0;
     guint64 before = 0, after = 0;
     for (guint i = 0; i < app.items->len; i++) {
         Item *it = app.items->pdata[i];
@@ -163,6 +167,9 @@ update_summary (void)
             compressed++;
             before += it->size;
             after += smallest;
+        } else if (it->state == ST_DONE && app.mode == VC_MODE_MERGE) {
+            joined++;   /* a clip that went into the merged video */
+            before += it->size;
         } else if (it->state == ST_DONE) {
             efficient++;
         } else if (it->probed && it->probe == NULL) {
@@ -170,8 +177,10 @@ update_summary (void)
         }
     }
     gboolean web = app.mode == VC_MODE_WEB_VIDEO, frames = app.mode == VC_MODE_FRAMES;
+    gboolean merge = app.mode == VC_MODE_MERGE;
     g_autofree char *saved = g_format_size (before > after ? before - after : 0);
-    g_autofree char *title = frames ? g_strdup_printf ("Frames from %u video%s ready", compressed,
+    g_autofree char *title = merge ? g_strdup (compressed > 0 ? "Merged video ready" : "Nothing merged")
+                             : frames ? g_strdup_printf ("Frames from %u video%s ready", compressed,
                                                        compressed == 1 ? "" : "s")
                              : web ? g_strdup_printf ("%u web video%s ready", compressed,
                                                     compressed == 1 ? "" : "s")
@@ -180,7 +189,9 @@ update_summary (void)
     gtk_label_set_text (GTK_LABEL (app.sum_title), title);
 
     GString *s = g_string_new (NULL);
-    if (app.mode == VC_MODE_IMAGES)
+    if (merge)
+        g_string_printf (s, "%u clips joined into one video", compressed + joined);
+    else if (app.mode == VC_MODE_IMAGES)
         g_string_printf (s, "%u image%s · %u cop%s", compressed, compressed == 1 ? "" : "s", copies,
                          copies == 1 ? "y" : "ies");
     else
@@ -210,6 +221,8 @@ update_summary (void)
     gtk_label_set_text (GTK_LABEL (app.sum_pct), pct);
     /* frames aren't a smaller copy of the video, and a web copy can come out bigger */
     gtk_label_set_text (GTK_LABEL (app.sum_pct_cap), frames ? "vs the videos" : after > before ? "Bigger" : "Smaller");
+    if (merge)   /* the parts and the joined video are the same size, within the container's overhead */
+        gtk_label_set_text (GTK_LABEL (app.sum_pct_cap), "vs the parts");
     gtk_label_set_text (GTK_LABEL (gtk_widget_get_last_child (gtk_widget_get_parent (app.sum_after))),
                         app.mode == VC_MODE_IMAGES ? "Smallest set" : frames ? "Frames" : "After");
 }
@@ -350,7 +363,8 @@ update_controls (void)
     const char *bad_field = check_range ();   /* also keeps the frames inspector's fields current */
     if (app.mode != VC_MODE_FRAMES)
         bad_field = NULL;
-    gboolean can_run = app.tools_ok && missing == NULL && !probing && bad_field == NULL;
+    gboolean can_run = app.tools_ok && missing == NULL && !probing && bad_field == NULL
+                       && (app.mode != VC_MODE_MERGE || ready >= 2 || busy);
 
     gtk_widget_set_sensitive (app.start_btn, can_run && start && (!busy || paused));
     gtk_widget_set_sensitive (app.pause_btn, app.n_jobs > n_paused);
@@ -386,6 +400,7 @@ update_controls (void)
                         app.mode == VC_MODE_COMPRESS ? (any_result ? "SIZE → RESULT" : "SIZE → ESTIMATE")
                         : app.mode == VC_MODE_WEB_VIDEO ? "SIZE → RESULT"
                         : app.mode == VC_MODE_FRAMES ? "FRAMES"
+                        : app.mode == VC_MODE_MERGE ? "STATUS"
                         : any_result ? "SAME TYPE · WEBP" : "STATUS");
 
     /* footer: progress while busy, else what Start would do or why it can't */
@@ -405,14 +420,19 @@ update_controls (void)
             err = TRUE;
         } else if (probing) {
             left = g_markup_printf_escaped ("Reading %ss…", noun ());
+        } else if (app.mode == VC_MODE_MERGE && ready == 1) {
+            left = g_markup_printf_escaped ("Choose two or more videos to join");
         } else if (ready == 0 && skipped > 0) {
             left = g_markup_printf_escaped ("%u video%s likely won't get smaller · select to compress anyway",
                                             skipped, skipped == 1 ? "" : "s");
         } else if (ready == 0) {
             left = g_markup_printf_escaped ("Nothing waiting to %s", app.mode == VC_MODE_WEB_VIDEO ? "convert"
-                                            : app.mode == VC_MODE_FRAMES ? "extract" : "compress");
+                                            : app.mode == VC_MODE_FRAMES ? "extract"
+                                            : app.mode == VC_MODE_MERGE ? "merge" : "compress");
         } else if (app.mode == VC_MODE_COMPRESS) {
             left = g_markup_printf_escaped ("<b>%s ready</b> · %s → ≈ %s", things, src_text, est_text);
+        } else if (app.mode == VC_MODE_MERGE) {
+            left = g_markup_printf_escaped ("<b>%u videos</b> will join into one · %s", ready, src_text);
         } else {
             left = g_markup_printf_escaped ("<b>%s ready</b> · %s", things, src_text);
         }

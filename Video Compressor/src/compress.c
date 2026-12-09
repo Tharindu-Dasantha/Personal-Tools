@@ -154,6 +154,7 @@ commit_stream (VcProbe *p, Stream *s, gboolean *have_video, GError **error)
             p->rotation = (int) rot;
     } else if (g_strcmp0 (s->type, "audio") == 0) {
         gint64 bps;
+        p->has_audio = TRUE;
         /* -1 marks a stream that can't be copied; vc_parse_probe turns it into 0 */
         if (p->aac_kbps >= 0 && g_strcmp0 (s->codec, "aac") == 0 && s->bit_rate != NULL
             && g_ascii_string_to_signed (s->bit_rate, 10, 1, G_MAXINT32, &bps, NULL))

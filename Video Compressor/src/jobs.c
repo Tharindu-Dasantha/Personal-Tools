@@ -6,6 +6,7 @@ static gboolean spawn_step (Item *it);
 static void sample_done (GObject *source, GAsyncResult *res, gpointer user_data);
 static void encode_next (void);
 static void learn_speed (Item *it);
+static void start_job (Item *it, GPtrArray *steps);
 
 /* ---- actions ---- */
 
@@ -42,6 +43,80 @@ pause_all (gboolean pause)
         encode_next ();   /* slots that freed while paused */
 }
 
+static void start_merge (Item *one, gboolean sel, gboolean reencode);
+
+static void
+reencode_confirmed (GObject *source, GAsyncResult *res, gpointer user_data)
+{
+    (void) user_data;
+    if (gtk_alert_dialog_choose_finish (GTK_ALERT_DIALOG (source), res, NULL) == 1)
+        start_merge (app.ask_one, app.ask_sel, TRUE);
+}
+
+/* Merge: the clips in scope become one job, run on the first clip's row. Clips that differ are only
+ * re-encoded after the person agrees. */
+static void
+start_merge (Item *one, gboolean sel, gboolean reencode)
+{
+    for (guint i = 0; i < app.items->len; i++) {
+        Item *it = app.items->pdata[i];
+        if (it->state == ST_ACTIVE) {   /* a paused merge: Start resumes it */
+            if (it->paused)
+                resume_job (it);
+            return;
+        }
+    }
+    g_autoptr (GPtrArray) clips = g_ptr_array_new ();
+    for (guint i = 0; i < app.items->len; i++) {
+        Item *it = app.items->pdata[i];
+        if (in_scope (it, one, sel) && it->state == ST_NEW && it->probe != NULL)
+            g_ptr_array_add (clips, it);
+    }
+    guint n = clips->len;
+    g_autofree char **paths = g_new (char *, n);
+    g_autofree VcProbe **probes = g_new (VcProbe *, n);
+    for (guint i = 0; i < n; i++) {
+        paths[i] = ((Item *) clips->pdata[i])->path;
+        probes[i] = ((Item *) clips->pdata[i])->probe;
+    }
+    g_autofree char *why = NULL;
+    GPtrArray *steps = vc_merge_steps (paths, probes, n, reencode, &why);
+    if (steps == NULL) {
+        g_autofree char *problem = vc_merge_problem (paths, probes, n);
+        g_autofree char *differ = problem == NULL ? vc_merge_mismatch (probes, n) : NULL;
+        if (differ != NULL && !reencode && !(app.have & VC_HAVE_X264)) {
+            alert ("These videos differ", "Joining them needs ffmpeg with libx264 to re-encode.", NULL);
+        } else if (differ != NULL && !reencode) {
+            app.ask_one = one;
+            app.ask_sel = sel;
+            g_autofree char *detail = g_strdup_printf (
+                "%s. To join them, every clip is re-encoded as H.264 at clip 1's size and frame rate, "
+                "with black bars where the shape differs. That takes longer than a plain join and the "
+                "result is a new encode. The originals are not changed.", differ);
+            confirm ("Re-encode to join these videos?", detail, "Re-encode and Merge", reencode_confirmed);
+        } else {
+            alert ("Can't merge these videos", why, NULL);
+        }
+        return;
+    }
+    Item *head = clips->pdata[0];
+    g_autofree char *dir = g_path_get_dirname (head->path);
+    g_autofree char *out_dir = g_build_filename (dir, vc_mode_out_dir (app.mode), NULL);
+    if (g_mkdir_with_parents (out_dir, 0755) != 0) {
+        alert ("Cannot create the output folder", g_strerror (errno), NULL);
+        g_ptr_array_unref (steps);
+        return;
+    }
+    for (guint i = 0; i < n; i++) {
+        Item *it = clips->pdata[i];
+        it->in_merge = TRUE;
+        set_status (it, NULL, NULL);
+    }
+    head->in_batch = TRUE;
+    start_job (head, steps);   /* takes steps */
+    update_controls ();
+}
+
 static void
 do_start (Item *one, gboolean sel)
 {
@@ -50,6 +125,10 @@ do_start (Item *one, gboolean sel)
             ((Item *) app.items->pdata[i])->in_batch = FALSE;
         app.batch_t0 = g_get_monotonic_time ();
         app.batch_end = 0;
+    }
+    if (app.mode == VC_MODE_MERGE) {
+        start_merge (one, sel, FALSE);
+        return;
     }
     for (guint i = 0; i < app.items->len; i++) {
         Item *it = app.items->pdata[i];
@@ -443,6 +522,17 @@ finish_job (Item *it, gboolean ok)
         set_status (it, NULL, it->out);
         if (trash_on ())
             check_then_trash (it);   /* runs alongside the next encode */
+    }
+
+    for (guint i = 0; app.mode == VC_MODE_MERGE && i < app.items->len; i++) {
+        Item *c = app.items->pdata[i];
+        if (!c->in_merge)
+            continue;
+        c->in_merge = FALSE;
+        if (c != it && it->state == ST_DONE && it->out != NULL) {   /* the other parts went into it->out */
+            c->state = ST_DONE;
+            set_status (c, "Merged", it->out);
+        }
     }
 }
 

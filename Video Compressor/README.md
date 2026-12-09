@@ -13,6 +13,7 @@ a new folder next to the originals, and the originals are never changed.
 | **Web video** | H.264 MP4 that starts playing in any browser, Safari included, before it has fully downloaded | `web/` |
 | **Video → frames** | A video's frames as JPEG or WebP images, for a time range you pick | a folder per video |
 | **Compress images** | Smaller JPEG, PNG and WebP files, plus a WebP copy of each image | `compressed/` |
+| **Merge videos** | Parts of one video (part 1, part 2, …) joined in name order into a single video: instantly and losslessly when they match, re-encoded to H.264 (after asking) when they don't | `merged/` |
 
 - Each row shows an estimate of the output size before you start. With a working GPU the estimate comes from short
   sample encodes, not a formula.

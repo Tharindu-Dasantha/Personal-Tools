@@ -1,8 +1,10 @@
 #include "modes.h"
 
 #include <glib/gstdio.h>
+#include <string.h>
 
-static const VcMode MODES[] = { VC_MODE_COMPRESS, VC_MODE_WEB_VIDEO, VC_MODE_FRAMES, VC_MODE_IMAGES };
+static const VcMode MODES[] = { VC_MODE_COMPRESS, VC_MODE_WEB_VIDEO, VC_MODE_FRAMES, VC_MODE_IMAGES,
+                              VC_MODE_MERGE };
 
 /* Same captures as test_compress.c: subs-movtext.mp4 and hlg-10bit.mov. */
 static const char PROBE_8BIT_SUBS[] =
@@ -46,6 +48,100 @@ test_out_dir_and_trash (void)
     g_assert_false (vc_mode_can_trash (VC_MODE_WEB_VIDEO));
     g_assert_false (vc_mode_can_trash (VC_MODE_FRAMES));
     g_assert_true (vc_mode_can_trash (VC_MODE_IMAGES));
+    g_assert_cmpstr (vc_mode_out_dir (VC_MODE_MERGE), ==, "merged");
+    g_assert_false (vc_mode_can_trash (VC_MODE_MERGE));
+}
+
+static void
+test_merge (void)
+{
+    g_autofree char *dir = g_dir_make_tmp ("vc-merge-XXXXXX", NULL);
+    g_autofree char *a = g_build_filename (dir, "it's part 1.mp4", NULL);
+    g_autofree char *b = g_build_filename (dir, "part 2.mp4", NULL);
+    char *paths[] = { a, b };
+    g_autoptr (VcProbe) p1 = vc_parse_probe (PROBE_8BIT_SUBS, NULL);
+    g_autoptr (VcProbe) p2 = vc_parse_probe (PROBE_8BIT_SUBS, NULL);
+    VcProbe *probes[] = { p1, p2 };
+
+    g_autofree char *part = NULL;
+    g_autofree char *out = vc_merge_output (a, &part);
+    g_autofree char *want = g_build_filename (dir, "merged", "it's part 1-merged.mp4", NULL);
+    g_autofree char *want_part = g_build_filename (dir, "merged", ".it's part 1-merged.part.mp4", NULL);
+    g_assert_cmpstr (out, ==, want);
+    g_assert_cmpstr (part, ==, want_part);
+    g_autofree char *mkv_in = g_build_filename (dir, "x.WEBM", NULL);
+    g_autofree char *mkv = vc_merge_output (mkv_in, NULL);
+    g_assert_true (g_str_has_suffix (mkv, "x-merged.mkv"));
+
+    g_assert_null (vc_merge_problem (paths, probes, 2));
+    g_assert_null (vc_merge_mismatch (probes, 2));
+    g_autofree char *one = vc_merge_problem (paths, probes, 1);
+    g_assert_nonnull (one);
+    p2->width = 1280;
+    g_assert_null (vc_merge_problem (paths, probes, 2));
+    g_autofree char *size = vc_merge_mismatch (probes, 2);
+    g_assert_nonnull (strstr (size, "Clip 2 has a different size"));
+    p2->width = p1->width;
+    p2->fps = 59.94;
+    g_autofree char *fps = vc_merge_mismatch (probes, 2);
+    g_assert_nonnull (strstr (fps, "frame rate"));
+    p2->fps = p1->fps;
+    g_free (p2->codec);
+    p2->codec = g_strdup ("hevc");
+    g_autofree char *codec = vc_merge_mismatch (probes, 2);
+    g_assert_nonnull (strstr (codec, "codec"));
+    g_free (p2->codec);
+    p2->codec = g_strdup (p1->codec);
+
+    /* The clips go through a data: list, quotes escaped, each with a file: prefix. */
+    g_autofree char *reason = NULL;
+    g_autoptr (GPtrArray) steps = vc_merge_steps (paths, probes, 2, FALSE, &reason);
+    g_assert_null (reason);
+    g_assert_cmpuint (steps->len, ==, 1);
+    VcStep *st = steps->pdata[0];
+    g_assert_cmpstr (st->output, ==, out);
+    g_assert_cmpstr (st->part, ==, part);
+    g_assert_cmpfloat (st->duration, ==, 20.0);
+    g_assert_true (st->progress);
+    const char *url = NULL;
+    for (guint i = 0; st->argv[i] != NULL; i++)
+        if (g_strcmp0 (st->argv[i], "-i") == 0)
+            url = st->argv[i + 1];
+    g_assert_true (g_str_has_prefix (url, "data:text/plain;base64,"));
+    gsize len;
+    g_autofree guchar *list = g_base64_decode (url + strlen ("data:text/plain;base64,"), &len);
+    g_autofree char *list_want = g_strdup_printf ("file 'file:%s/it'\\''s part 1.mp4'\nfile 'file:%s/part 2.mp4'\n",
+                                                  dir, dir);
+    g_assert_cmpstr ((char *) list, ==, list_want);
+    g_assert_cmpstr (st->argv[g_strv_length (st->argv) - 1], ==, part);
+
+    /* An existing output skips it, and never offers to overwrite it. */
+    g_autofree char *mdir = g_build_filename (dir, "merged", NULL);
+    g_assert_cmpint (g_mkdir (mdir, 0755), ==, 0);
+    g_assert_true (g_file_set_contents (out, "x", 1, NULL));
+    g_clear_pointer (&reason, g_free);
+    g_assert_null (vc_merge_steps (paths, probes, 2, FALSE, &reason));
+    g_assert_cmpstr (reason, ==, "merged/it's part 1-merged.mp4 exists");
+
+    /* Clips that differ are never re-encoded unless asked; asked, the argv holds the filter graph. */
+    g_unlink (out);
+    p2->height = 480;
+    p2->has_audio = FALSE;
+    g_clear_pointer (&reason, g_free);
+    g_assert_null (vc_merge_steps (paths, probes, 2, FALSE, &reason));
+    g_assert_nonnull (strstr (reason, "different size"));
+    g_clear_pointer (&reason, g_free);
+    g_autoptr (GPtrArray) re = vc_merge_steps (paths, probes, 2, TRUE, &reason);
+    g_assert_nonnull (re);
+    g_autofree char *joined = g_strjoinv (" ", ((VcStep *) re->pdata[0])->argv);
+    g_assert_nonnull (strstr (joined, "scale=640:360"));
+    g_assert_nonnull (strstr (joined, "anullsrc"));   /* clip 2 has no audio */
+    g_assert_nonnull (strstr (joined, "concat=n=2:v=1:a=1[v][a]"));
+    g_assert_nonnull (strstr (joined, "-c:v libx264"));
+
+    g_unlink (out);
+    g_rmdir (mdir);
+    g_rmdir (dir);
 }
 
 static void
@@ -223,6 +319,7 @@ main (int argc, char **argv)
     g_test_add_func ("/modes/accepts", test_accepts);
     g_test_add_func ("/modes/out-dir-and-trash", test_out_dir_and_trash);
     g_test_add_func ("/modes/missing-tool", test_missing_tool);
+    g_test_add_func ("/modes/merge", test_merge);
     g_test_add_func ("/modes/compress-steps", test_compress_steps);
     g_test_add_func ("/modes/compress-target-steps", test_compress_target_steps);
     g_test_add_func ("/modes/remove-part", test_remove_part);

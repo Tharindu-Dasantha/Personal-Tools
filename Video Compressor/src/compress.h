@@ -23,6 +23,7 @@ typedef struct {
     int aac_kbps;        /* > 0: every audio stream is AAC, and this is the highest bitrate */
     guint n_subtitles;
     gboolean has_mov_text;
+    gboolean has_audio;  /* at least one audio stream */
 } VcProbe;
 
 #define VC_ERROR (vc_error_quark ())

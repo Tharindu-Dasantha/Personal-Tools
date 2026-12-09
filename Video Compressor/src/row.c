@@ -155,6 +155,11 @@ render_row (Item *it)
             tip = tip != NULL ? tip : "A compressed copy would not be at least 5% smaller, so none was kept.";
         } else if (app.mode == VC_MODE_IMAGES) {
             images_done = TRUE;
+        } else if (app.mode == VC_MODE_MERGE) {
+            g_autofree char *total = g_format_size (it->out_size);
+            v0 = g_markup_printf_escaped ("<b>%s</b>", total);
+            p0 = g_strdup ("✓ Merged");
+            s0 = "done";
         } else if (app.mode == VC_MODE_FRAMES) {
             g_autofree char *total = g_format_size (it->out_size);
             v0 = g_strdup_printf ("<b>%u frames</b>", it->n_frames);

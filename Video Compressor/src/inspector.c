@@ -386,6 +386,18 @@ build_images_opts (void)
     return box;
 }
 
+static GtkWidget *
+build_merge_opts (void)
+{
+    GtkWidget *box = vbox (0);
+    section (box, "ORDER");
+    hint (box, "Name order, so part2 comes before part10. Rename the files to change it.");
+    section (box, "QUALITY");
+    hint (box, "Parts that match (codec, size, frame rate) are joined as they are, with no quality loss. If they differ, "
+                "you are asked first, then all are re-encoded as H.264 at the first part's size.");
+    return box;
+}
+
 GtkWidget *
 build_inspector (void)
 {
@@ -407,6 +419,7 @@ build_inspector (void)
     gtk_stack_add_named (GTK_STACK (app.insp_stack), build_web_opts (), MODE_INFO[VC_MODE_WEB_VIDEO].css);
     gtk_stack_add_named (GTK_STACK (app.insp_stack), build_frames_opts (), MODE_INFO[VC_MODE_FRAMES].css);
     gtk_stack_add_named (GTK_STACK (app.insp_stack), build_images_opts (), MODE_INFO[VC_MODE_IMAGES].css);
+    gtk_stack_add_named (GTK_STACK (app.insp_stack), build_merge_opts (), MODE_INFO[VC_MODE_MERGE].css);
     gtk_widget_set_vexpand (app.insp_stack, TRUE);
 
     app.insp_note = styled_label ("", "note", 0);

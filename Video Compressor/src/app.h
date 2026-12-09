@@ -48,6 +48,7 @@ typedef struct {
     char *tip;           /* tooltip for the size column */
     const char *extra;   /* after the meta line: "Original in Trash", "Original kept" */
     gboolean hover, in_batch;
+    gboolean in_merge;   /* merge: one of the clips being joined */
     guint prio;          /* > 0: "Compress next" was pressed; the highest goes first */
     double fraction;     /* encode progress while active, over all steps */
     GPtrArray *steps;    /* VcStep list while active (from vc_mode_steps), else NULL */
@@ -73,7 +74,7 @@ typedef struct {
     GtkWidget *start_btn, *pause_btn, *stop_btn, *show_btn, *tool_sep;
     GtkWidget *speed_btns[8], *guide_rows, *subs, *trash, *gpu;   /* speed_btns[0] (GPU) is the gpu switch */
     GtkWidget *fps30, *max_size, *target, *empty_icon, *hero, *empty_sub;
-    GtkWidget *mode_list, *mode_row[4], *mode_count[4], *mode_lock[4], *mode_dot[4];
+    GtkWidget *mode_list, *mode_row[5], *mode_count[5], *mode_lock[5], *mode_dot[5];
     GtkWidget *banner, *banner_title, *banner_sub, *banner_code, *size_head;
     GtkWidget *insp_icon, *insp_title, *insp_sub, *insp_note, *insp_stack;
     GtkWidget *web_width, *no_audio, *frames_opts, *fps_btns[8], *frames_start, *frames_end;
@@ -150,6 +151,12 @@ static const struct {
       "Every image gets a smaller copy in its own format, plus a WebP for the web. Pick a mode on "
       "the left to work with videos instead.",
       "Copies under 5% smaller are dropped. Saves to <tt>compressed/</tt>." },
+    { "Merge videos", "Join parts into one", "media-playlist-consecutive-symbolic", "merge",
+      "Drop the parts of one video, like part 1 and part 2. They are joined in name order into one "
+      "video. Pick a mode on the left to do something else.",
+      "Joined in name order (part2 comes before part10). Select some rows to join only those. Parts "
+      "that match join instantly. Others are re-encoded, after asking. Saves to <tt>merged/</tt>. "
+      "Originals are never changed." },
 };
 /* The frames FPS buttons, in order */
 static const int FRAME_RATES[] = { 5, 10, 12, 15, 24, 30 };

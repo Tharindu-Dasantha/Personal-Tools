@@ -62,7 +62,8 @@ noun (void)
 const char *
 verb (void)
 {
-    return app.mode == VC_MODE_WEB_VIDEO ? "Convert" : app.mode == VC_MODE_FRAMES ? "Extract" : "Compress";
+    return app.mode == VC_MODE_WEB_VIDEO ? "Convert" : app.mode == VC_MODE_FRAMES ? "Extract"
+           : app.mode == VC_MODE_MERGE ? "Merge" : "Compress";
 }
 
 /* "Compressing images", "Converting videos", "Extracting frames from videos" */
@@ -71,6 +72,7 @@ doing (void)
 {
     return g_strdup_printf ("%s %ss", app.mode == VC_MODE_WEB_VIDEO ? "Converting"
                                       : app.mode == VC_MODE_FRAMES ? "Extracting frames from"
+                                      : app.mode == VC_MODE_MERGE ? "Merging"
                                       : "Compressing", noun ());
 }
 

@@ -15,7 +15,7 @@ endif()
 add_compile_options(-Wall -Wextra $<$<CONFIG:Debug>:-Werror>
                     -fstack-protector-strong $<$<NOT:$<CONFIG:Debug>>:-D_FORTIFY_SOURCE=3>)
 
-add_library(vc_core STATIC src/compress.c src/modes.c src/web_video.c src/frames.c src/images.c)
+add_library(vc_core STATIC src/compress.c src/modes.c src/web_video.c src/frames.c src/images.c src/merge.c)
 target_include_directories(vc_core PUBLIC src)
 target_link_libraries(vc_core PUBLIC PkgConfig::GLIB m)
 

@@ -4,7 +4,7 @@
 
 /* The app's modes (SPEC-app-shell.md). Options are compress.h's VcOptions; later modules add
  * their own fields there, and each builder reads only its own. */
-typedef enum { VC_MODE_COMPRESS, VC_MODE_WEB_VIDEO, VC_MODE_FRAMES, VC_MODE_IMAGES } VcMode;
+typedef enum { VC_MODE_COMPRESS, VC_MODE_WEB_VIDEO, VC_MODE_FRAMES, VC_MODE_IMAGES, VC_MODE_MERGE } VcMode;
 
 /* What a mode may need beyond ffmpeg and ffprobe, checked once at startup. */
 enum {
@@ -71,6 +71,19 @@ GPtrArray *vc_image_steps (const char *input, const VcProbe *probe, const VcOpti
 void vc_image_expected_size (int src_w, int src_h, int max_width, int *w, int *h);
 gboolean vc_image_should_trash (gboolean opt_on, gboolean steps_ok, gboolean same_type_kept,
                                 int exp_w, int exp_h, int out_w, int out_h);
+
+/* Merge videos: the clips, in order, joined without re-encoding. merged/<first stem>-merged.mp4
+ * (.mkv for an mkv or webm first clip) next to the first clip, and its part when part_path isn't NULL. */
+char *vc_merge_output (const char *first, char **part_path);
+/* NULL when n >= 2 clips can be joined at all, else why not (unreadable, no length, odd name). */
+char *vc_merge_problem (char *const *paths, VcProbe *const *probes, guint n);
+/* NULL when the clips can be joined without re-encoding, else the first difference from clip 1. */
+char *vc_merge_mismatch (VcProbe *const *probes, guint n);
+/* One ffmpeg step for all n clips: a stream copy, or with `reencode` everything scaled to clip 1's size
+ * and frame rate as H.264 + AAC (needs libx264). NULL + a reason when they can't be joined, when they
+ * differ and `reencode` is off, or when the output exists. */
+GPtrArray *vc_merge_steps (char *const *paths, VcProbe *const *probes, guint n, gboolean reencode,
+                           char **skip_reason);
 
 /* Deletes a step's part: a file, or a directory of regular files (emptied, then removed). Refuses,
  * touching nothing, a path whose name doesn't end in ".part" (before any extension) and a

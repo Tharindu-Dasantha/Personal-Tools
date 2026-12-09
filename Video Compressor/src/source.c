@@ -75,7 +75,13 @@ probe_step (void)
 static int
 compare_items (gconstpointer a, gconstpointer b)
 {
-    return g_utf8_collate ((*(Item **) a)->path, (*(Item **) b)->path);
+    const char *x = (*(Item **) a)->path, *y = (*(Item **) b)->path;
+    if (app.mode != VC_MODE_MERGE)
+        return g_utf8_collate (x, y);
+    /* parts must join in order: "part2" before "part10" */
+    g_autofree char *kx = g_utf8_collate_key_for_filename (x, -1);
+    g_autofree char *ky = g_utf8_collate_key_for_filename (y, -1);
+    return strcmp (kx, ky);
 }
 
 /* ---- choosing a folder or files ---- */
